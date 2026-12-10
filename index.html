@@ -133,7 +133,7 @@ function toProduct(fbKey,p){
 }
 
 function imgOrSvg(p, h=220){
-  if(p.imageUrl) return `<img src="${p.imageUrl}" alt="${p.name}" style="width:100%;height:${h}px;object-fit:contain;">`;
+  if(p.imageUrl) return `<img src="${p.imageUrl}" alt="${p.name}" style="width:100%;height:${h}px;object-fit:contain;mix-blend-mode:multiply;">`;
   return `<div style="display:flex;align-items:center;justify-content:center;height:${h}px;">${svgs[p.cat]||svgs['Cap']}</div>`;
 }
 
@@ -208,7 +208,7 @@ window.renderCart=function(){
   }
   el.innerHTML=cart.map(c=>{
     const thumb=c.imageUrl
-      ?`<img src="${c.imageUrl}" style="width:60px;height:60px;object-fit:contain;border-radius:6px;background:#f4f4f2;">`
+      ?`<img src="${c.imageUrl}" style="width:60px;height:60px;object-fit:contain;border-radius:6px;background:#f4f4f2;mix-blend-mode:multiply;">`
       :`<div style="width:60px;height:60px;background:#f4f4f2;border-radius:6px;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;"><div style="transform:scale(0.35);transform-origin:center;width:200%;height:200%;display:flex;align-items:center;justify-content:center;">${svgs[c.cat]||''}</div></div>`;
     return`<div class="cart-item">
       <div class="cart-thumb">${thumb}</div>
