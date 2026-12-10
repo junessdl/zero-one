@@ -9,7 +9,7 @@
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getDatabase, ref as dbRef, onValue, push, remove, update }
+import { getDatabase, ref as dbRef, onValue, push, remove, update, get }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
@@ -75,7 +75,7 @@ const fmt = ts=>ts?new Date(ts).toLocaleDateString('th-TH',
   {day:'2-digit',month:'short',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
 
 /* ═══ PRODUCTS ═══ */
-let products={}, uploadFile=null;
+let products={}, imgList=[];
 
 onValue(dbRef(db,'products'),s=>{
   products=s.val()||{};
@@ -137,7 +137,7 @@ function renderProducts(){
 window.deleteProd=async id=>{
   if(!confirm('ลบสินค้านี้?'))return;
   const p=products[id];
-  remove(dbRef(db,`products/${id}`)).then(()=>toast('ลบสินค้าแล้ว'));
+  update(dbRef(db),{['products/'+id]:null,['productImages/'+id]:null}).then(()=>toast('ລຶບສິນຄ້າແລ້ວ'));
 };
 
 window.openEdit=id=>{
@@ -154,10 +154,14 @@ window.openEdit=id=>{
   document.getElementById('fVariants').value=p.variants||'';
   document.getElementById('fVariantStock').value=p.variantStock||'';
   document.getElementById('fBadge').value=p.badge||'';
-  uploadFile=null;
-  const prev=document.getElementById('imgPreview');
-  prev.src=p.imageUrl||''; prev.style.display=p.imageUrl?'block':'none';
-  document.getElementById('imgNote').textContent=p.imageUrl?'ມີຮູບຢູ່ແລ້ວ — ອັບໂຫຼດໃໝ່ເພື່ອປ່ຽນ':'ຍັງບໍ່ມີຮູບ';
+  imgList=p.imageUrl?[p.imageUrl]:[];
+  renderImgGrid();
+  get(dbRef(db,'productImages/'+id)).then(s=>{
+    const v=s.val();
+    if(!v||document.getElementById('editId').value!==id)return;
+    const arr=(Array.isArray(v)?v:Object.values(v)).filter(Boolean);
+    if(arr.length){imgList=arr;renderImgGrid();}
+  }).catch(()=>{});
   document.getElementById('modalTitle').textContent='Edit Product';
   document.getElementById('modal').classList.add('open');
 };
@@ -168,57 +172,80 @@ window.openAdd=()=>{
   document.getElementById('fCat').value='Cap';
   document.getElementById('fLow').value='10';
   document.getElementById('fBadge').value='';
-  uploadFile=null;
-  const prev=document.getElementById('imgPreview');
-  prev.src=''; prev.style.display='none';
-  document.getElementById('imgNote').textContent='';
+  imgList=[];
+  renderImgGrid();
   document.getElementById('modalTitle').textContent='Add Product';
   document.getElementById('modal').classList.add('open');
 };
 
 window.closeModal=()=>document.getElementById('modal').classList.remove('open');
 
-window.handleImgPick=e=>{
-  const f=e.target.files[0]; if(!f)return;
-  uploadFile=f;
-  const prev=document.getElementById('imgPreview');
-  prev.src=URL.createObjectURL(f); prev.style.display='block';
-  document.getElementById('imgNote').textContent=f.name+' (พร้อมอัปโหลด)';
-};
-
-/* ຍ່ອຮູບແລ້ວແປງເປັນ data URL (ບໍ່ຕ້ອງໃຊ້ Firebase Storage) */
-function shrinkImage(file,maxSize,quality){
-  return new Promise((resolve,reject)=>{
-    const img=new Image();
-    const url=URL.createObjectURL(file);
-    img.onload=()=>{
-      let w=img.width,h=img.height;
-      const r=Math.min(1,maxSize/Math.max(w,h));
-      w=Math.round(w*r); h=Math.round(h*r);
-      const c=document.createElement('canvas');
-      c.width=w; c.height=h;
-      c.getContext('2d').drawImage(img,0,0,w,h);
-      URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg',quality));
-    };
-    img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('ອ່ານຮູບບໍ່ໄດ້'));};
-    img.src=url;
+/* ═══ ຮູບຫຼາຍຮູບ — ທຸກຮູບຖືກຕັດ/ຍ່ອເປັນລວງຕັ້ງ 3:4 ═══ */
+function loadImg(src){
+  return new Promise((res,rej)=>{
+    const i=new Image();
+    i.onload=()=>res(i);
+    i.onerror=()=>rej(new Error('ອ່ານຮູບບໍ່ໄດ້'));
+    i.src=src;
   });
 }
+function drawPortrait(img,W,H,contain,q){
+  const c=document.createElement('canvas'); c.width=W; c.height=H;
+  const x=c.getContext('2d');
+  x.fillStyle='#fff'; x.fillRect(0,0,W,H);
+  const s=contain?Math.min(W/img.width,H/img.height):Math.max(W/img.width,H/img.height);
+  const w=img.width*s, h=img.height*s;
+  x.drawImage(img,(W-w)/2,(H-h)/2,w,h);
+  return c.toDataURL('image/jpeg',q);
+}
+async function shrinkImage(file,contain){
+  const url=URL.createObjectURL(file);
+  try{ return drawPortrait(await loadImg(url),720,960,contain,0.8); }
+  finally{ URL.revokeObjectURL(url); }
+}
+async function makeThumb(dataUrl){
+  return drawPortrait(await loadImg(dataUrl),420,560,false,0.72);
+}
+
+function renderImgGrid(){
+  const g=document.getElementById('imgGrid'); if(!g)return;
+  g.innerHTML=imgList.map((u,i)=>`<div class="img-tile">
+      <img src="${u}" alt="">
+      ${i===0?'<span class="tag">ຮູບປົກ</span>':''}
+      <div class="acts">
+        ${i>0?`<button type="button" title="ຕັ້ງເປັນຮູບປົກ" onclick="setCover(${i})">★</button>`:''}
+        <button type="button" title="ລຶບ" onclick="removeImg(${i})">✕</button>
+      </div>
+    </div>`).join('');
+  document.getElementById('imgNote').textContent=imgList.length?(imgList.length+' / 6 ຮູບ'):'ຍັງບໍ່ມີຮູບ';
+}
+window.setCover=i=>{ const [x]=imgList.splice(i,1); imgList.unshift(x); renderImgGrid(); };
+window.removeImg=i=>{ imgList.splice(i,1); renderImgGrid(); };
+
+window.handleImgPick=async e=>{
+  const files=Array.from(e.target.files||[]);
+  e.target.value='';
+  if(!files.length)return;
+  const room=6-imgList.length;
+  if(room<=0){toast('ໃສ່ໄດ້ສູງສຸດ 6 ຮູບ',false);return;}
+  const contain=document.getElementById('imgFit').checked;
+  document.getElementById('imgNote').textContent='ກຳລັງປະມວນຜົນຮູບ…';
+  try{
+    for(const f of files.slice(0,room)){ imgList.push(await shrinkImage(f,contain)); }
+  }catch(err){ toast('ອ່ານຮູບບໍ່ໄດ້: '+err.message,false); }
+  if(files.length>room) toast('ໃສ່ໄດ້ສູງສຸດ 6 ຮູບ — ຕັດສ່ວນເກີນອອກແລ້ວ',false);
+  renderImgGrid();
+};
 
 window.saveProduct=async()=>{
   const id=document.getElementById('editId').value;
   const saveBtn=document.getElementById('saveBtn');
   saveBtn.disabled=true; saveBtn.textContent='Saving…';
 
-  let imageUrl=(id&&products[id]?.imageUrl)||'';
-  let imagePath=(id&&products[id]?.imagePath)||'';
-
-  if(uploadFile){
-    try{
-      imageUrl=await shrinkImage(uploadFile,600,0.75);
-      imagePath='';
-    }catch(e){
+  let imageUrl='';
+  if(imgList.length){
+    try{ imageUrl=await makeThumb(imgList[0]); }
+    catch(e){
       toast('ອັບຮູບບໍ່ສຳເລັດ: '+e.message,false);
       saveBtn.disabled=false; saveBtn.textContent='Save'; return;
     }
@@ -236,9 +263,14 @@ window.saveProduct=async()=>{
     variants:document.getElementById('fVariants').value||'',
     variantStock:document.getElementById('fVariantStock').value||'',
     badge:document.getElementById('fBadge').value||'',
-    imageUrl,imagePath,updatedAt:Date.now()
+    imageUrl,imagePath:'',updatedAt:Date.now()
   };
-  const op=id?update(dbRef(db,`products/${id}`),obj):push(dbRef(db,'products'),{...obj,createdAt:Date.now()});
+  const key=id||push(dbRef(db,'products')).key;
+  const upd={};
+  Object.entries(obj).forEach(([k,v])=>{ upd['products/'+key+'/'+k]=v; });
+  if(!id) upd['products/'+key+'/createdAt']=Date.now();
+  upd['productImages/'+key]=imgList.length?imgList:null;
+  const op=update(dbRef(db),upd);
   op.then(()=>{toast(id?'อัปเดตแล้ว ✓':'เพิ่มสินค้าแล้ว ✓');closeModal();saveBtn.disabled=false;saveBtn.textContent='Save';})
     .catch(e=>{toast(e.message,false);saveBtn.disabled=false;saveBtn.textContent='Save';});
 };
@@ -484,6 +516,14 @@ td{padding:10px 12px;font-size:12px;vertical-align:middle;}
 .img-upload-box span{font-size:12px;color:#aaa;}
 #imgPreview{width:100%;max-height:160px;object-fit:contain;border-radius:8px;margin-top:10px;display:none;border:.5px solid #eee;}
 #imgNote{font-size:11px;color:#aaa;margin-top:5px;}
+.field .fit-opt{display:flex;align-items:center;gap:6px;font-size:11px;color:#777;margin-top:8px;text-transform:none;letter-spacing:0;}
+.field .fit-opt input{width:auto;padding:0;border:none;margin:0;}
+.img-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;}
+.img-tile{position:relative;aspect-ratio:3/4;border:.5px solid #e0e0e0;border-radius:6px;overflow:hidden;background:#fff;}
+.img-tile img{width:100%;height:100%;object-fit:cover;display:block;}
+.img-tile .tag{position:absolute;left:4px;top:4px;background:#111;color:#fff;font-size:9px;padding:2px 6px;border-radius:99px;}
+.img-tile .acts{position:absolute;right:4px;top:4px;display:flex;gap:4px;}
+.img-tile .acts button{width:22px;height:22px;border:none;border-radius:50%;background:rgba(255,255,255,.92);cursor:pointer;font-size:11px;line-height:1;display:flex;align-items:center;justify-content:center;}
 
 /* Order panel */
 .order-panel{background:#fff;border:.5px solid #e8e8e8;border-radius:10px;padding:18px;margin-top:14px;display:none;}
@@ -830,15 +870,16 @@ td{padding:10px 12px;font-size:12px;vertical-align:middle;}
     <div class="modal-body">
       <input type="hidden" id="editId">
 
-      <!-- Image Upload -->
+      <!-- Image Upload (ຫຼາຍຮູບ) -->
       <div class="field">
-        <label>ຮູບສິນຄ້າ</label>
+        <label>ຮູບສິນຄ້າ (ສູງສຸດ 6 ຮູບ · ຮູບທຳອິດເປັນຮູບປົກ)</label>
         <div class="img-upload-box">
-          <input type="file" accept="image/*" onchange="handleImgPick(event)">
+          <input type="file" accept="image/*" multiple onchange="handleImgPick(event)">
           <i class="ti ti-cloud-upload"></i>
-          <span>ກົດເພື່ອເລືອກຮູບ (JPG · PNG · WEBP)</span>
+          <span>ກົດເພື່ອເລືອກຮູບ (ເລືອກໄດ້ຫຼາຍຮູບພ້ອມກັນ)</span>
         </div>
-        <img id="imgPreview" alt="preview">
+        <label class="fit-opt"><input type="checkbox" id="imgFit"> ບໍ່ຕັດຮູບ — ໃສ່ຂອບຂາວແທນ (ເໝາະກັບຮູບສິນຄ້າພື້ນຂາວ)</label>
+        <div id="imgGrid" class="img-grid"></div>
         <div id="imgNote"></div>
       </div>
 

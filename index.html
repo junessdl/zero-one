@@ -132,10 +132,36 @@ function toProduct(fbKey,p){
   };
 }
 
-function imgOrSvg(p, h=220){
-  if(p.imageUrl) return `<img src="${p.imageUrl}" alt="${p.name}" style="width:100%;height:${h}px;object-fit:contain;mix-blend-mode:multiply;">`;
-  return `<div style="display:flex;align-items:center;justify-content:center;height:${h}px;">${svgs[p.cat]||svgs['Cap']}</div>`;
+function imgOrSvg(p){
+  if(p.imageUrl) return `<img src="${p.imageUrl}" alt="${p.name}" loading="lazy">`;
+  return `<div style="flex:1;align-self:stretch;display:flex;align-items:center;justify-content:center;background:#f4f4f2;">${svgs[p.cat]||svgs['Cap']}</div>`;
 }
+
+/* ── gallery (ຫຼາຍຮູບໃນໜ້າລາຍລະອຽດ) ── */
+let galList=[], galIdx=0;
+function renderGallery(){
+  const box=document.getElementById('detailImg'); if(!box)return;
+  if(!galList.length){
+    box.innerHTML='<div class="gal"><div class="gal-main" style="display:flex;align-items:center;justify-content:center;background:#f4f4f2;">'+(svgs[currentProduct&&currentProduct.cat]||svgs['Cap'])+'</div></div>';
+    return;
+  }
+  const multi=galList.length>1;
+  box.innerHTML='<div class="gal"><div class="gal-main" id="galMain"><img src="'+galList[galIdx]+'" alt="">'
+    +(multi?'<button class="gal-arrow gal-prev" onclick="galGo(-1)">&#8249;</button><button class="gal-arrow gal-next" onclick="galGo(1)">&#8250;</button>':'')
+    +'</div>'
+    +(multi?'<div class="gal-thumbs">'+galList.map(function(u,i){return '<img src="'+u+'" class="'+(i===galIdx?'on':'')+'" onclick="galSet('+i+')">';}).join('')+'</div>':'')
+    +'</div>';
+  const m=document.getElementById('galMain'); let x0=null;
+  if(m&&multi){
+    m.addEventListener('touchstart',function(e){x0=e.touches[0].clientX;},{passive:true});
+    m.addEventListener('touchend',function(e){
+      if(x0===null)return; const dx=e.changedTouches[0].clientX-x0; x0=null;
+      if(Math.abs(dx)>40) window.galGo(dx<0?1:-1);
+    });
+  }
+}
+window.galSet=function(i){galIdx=i;renderGallery();};
+window.galGo=function(d){galIdx=(galIdx+d+galList.length)%galList.length;renderGallery();};
 
 /* ── render home product grid ── */
 window._renderProducts=function(){
@@ -148,7 +174,7 @@ window._renderProducts=function(){
   grid.innerHTML=list.map(p=>`
     <div class="prod-card" onclick="openProduct('${p.fbKey}')">
       ${p.badge?`<div class="prod-badge">${p.badge}</div>`:''}
-      <div class="prod-img-wrap">${imgOrSvg(p,200)}</div>
+      <div class="prod-img-wrap">${imgOrSvg(p)}</div>
       <div class="prod-info">
         <div class="prod-name">${p.name}</div>
         <div class="prod-price">฿${p.price.toLocaleString()}</div>
@@ -160,7 +186,12 @@ window._renderProducts=function(){
 window.openProduct=function(fbKey){
   const raw=fbProducts[fbKey]; if(!raw)return;
   currentFbKey=fbKey; currentProduct=toProduct(fbKey,raw); currentQty=1; currentVariant=0;
-  document.getElementById('detailImg').innerHTML=imgOrSvg(currentProduct,300);
+  galList=currentProduct.imageUrl?[currentProduct.imageUrl]:[]; galIdx=0; renderGallery();
+  get(ref(db,'productImages/'+fbKey)).then(function(snap){
+    const v=snap.val(); if(!v||currentFbKey!==fbKey)return;
+    const arr=(Array.isArray(v)?v:Object.values(v)).filter(Boolean);
+    if(arr.length){galList=arr;galIdx=0;renderGallery();}
+  }).catch(function(){});
   document.getElementById('detailCat').textContent=currentProduct.cat;
   document.getElementById('detailName').textContent=currentProduct.name;
   document.getElementById('detailPrice').textContent='฿'+currentProduct.price.toLocaleString();
@@ -208,7 +239,7 @@ window.renderCart=function(){
   }
   el.innerHTML=cart.map(c=>{
     const thumb=c.imageUrl
-      ?`<img src="${c.imageUrl}" style="width:60px;height:60px;object-fit:contain;border-radius:6px;background:#f4f4f2;mix-blend-mode:multiply;">`
+      ?`<img src="${c.imageUrl}" style="width:60px;height:80px;object-fit:cover;border-radius:4px;display:block;">`
       :`<div style="width:60px;height:60px;background:#f4f4f2;border-radius:6px;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;"><div style="transform:scale(0.35);transform-origin:center;width:200%;height:200%;display:flex;align-items:center;justify-content:center;">${svgs[c.cat]||''}</div></div>`;
     return`<div class="cart-item">
       <div class="cart-thumb">${thumb}</div>
@@ -426,11 +457,13 @@ body{font-family:'DM Sans',sans-serif;font-size:14px;color:#111;background:#fff;
 /* PRODUCTS */
 .products{padding:36px 40px;}
 .sec-title{font-family:'Bebas Neue',sans-serif;font-size:26px;letter-spacing:.05em;margin-bottom:20px;}
-.prod-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;}
-.prod-card{background:#f4f4f2;cursor:pointer;position:relative;overflow:hidden;}
-.prod-card:hover .prod-img-wrap{transform:scale(1.03);}
-.prod-img-wrap{transition:transform .35s ease;padding:20px;display:flex;align-items:center;justify-content:center;overflow:hidden;}
-.prod-info{background:#fff;padding:12px 14px;border-top:1px solid #e8e8e8;}
+.prod-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:28px 18px;}
+@media(max-width:1000px){.prod-grid{grid-template-columns:repeat(3,1fr);}}
+.prod-card{background:#fff;cursor:pointer;position:relative;overflow:hidden;}
+.prod-card:hover .prod-img-wrap img{transform:scale(1.04);}
+.prod-img-wrap{aspect-ratio:3/4;background:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;}
+.prod-img-wrap img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .35s ease;}
+.prod-info{background:#fff;padding:12px 2px 4px;border-top:none;}
 .prod-name{font-size:11px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;}
 .prod-price{font-size:13px;color:#555;margin-top:3px;}
 .prod-badge{position:absolute;top:10px;left:10px;background:#111;color:#fff;font-size:9px;letter-spacing:.1em;text-transform:uppercase;padding:3px 8px;}
@@ -458,7 +491,15 @@ body{font-family:'DM Sans',sans-serif;font-size:14px;color:#111;background:#fff;
 
 /* DETAIL */
 .detail-layout{display:grid;grid-template-columns:1fr 1fr;min-height:480px;}
-.detail-img{background:#f4f4f2;display:flex;align-items:center;justify-content:center;padding:40px;}
+.detail-img{background:#fff;display:flex;align-items:flex-start;justify-content:center;padding:32px 40px;}
+.gal{width:100%;max-width:460px;margin:0 auto;}
+.gal-main{position:relative;aspect-ratio:3/4;background:#fff;overflow:hidden;touch-action:pan-y;}
+.gal-main img{width:100%;height:100%;object-fit:cover;display:block;}
+.gal-arrow{position:absolute;top:50%;transform:translateY(-50%);background:rgba(255,255,255,.88);border:none;width:34px;height:34px;border-radius:50%;cursor:pointer;font-size:20px;line-height:1;display:flex;align-items:center;justify-content:center;}
+.gal-prev{left:8px;} .gal-next{right:8px;}
+.gal-thumbs{display:flex;gap:8px;margin-top:10px;overflow-x:auto;}
+.gal-thumbs img{width:56px;height:75px;object-fit:cover;cursor:pointer;opacity:.5;border:1.5px solid transparent;flex-shrink:0;}
+.gal-thumbs img.on{opacity:1;border-color:#111;}
 .detail-info{padding:36px;}
 .back-link{font-size:11px;color:#aaa;cursor:pointer;letter-spacing:.06em;text-transform:uppercase;display:inline-flex;align-items:center;gap:5px;margin-bottom:18px;}
 .back-link:hover{color:#111;}
@@ -485,7 +526,7 @@ body{font-family:'DM Sans',sans-serif;font-size:14px;color:#111;background:#fff;
 .cart-wrap{max-width:600px;margin:0 auto;padding:28px 36px;}
 .cart-title{font-family:'Bebas Neue',sans-serif;font-size:26px;letter-spacing:.05em;margin-bottom:18px;}
 .cart-item{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #e8e8e8;}
-.cart-thumb{width:60px;height:60px;background:#f4f4f2;border-radius:6px;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden;}
+.cart-thumb{width:60px;height:80px;background:#f4f4f2;border-radius:4px;display:flex;align-items:center;justify-content:center;flex-shrink:0;overflow:hidden;}
 .cart-item-name{font-size:13px;font-weight:500;}
 .cart-item-variant{font-size:11px;color:#aaa;margin-top:2px;}
 .cart-item-price{font-size:12px;margin-top:3px;}
@@ -556,7 +597,7 @@ body{font-family:'DM Sans',sans-serif;font-size:14px;color:#111;background:#fff;
   .brand-strip{padding:24px 16px;}
   .footer{padding:18px 16px;flex-direction:column;align-items:flex-start;}
   .detail-layout{grid-template-columns:1fr;}
-  .detail-img{padding:24px;min-height:220px;}
+  .detail-img{padding:16px;}
   .detail-info{padding:20px 16px;}
   .checkout-wrap{grid-template-columns:1fr;}
   .checkout-summary-col{border-top:1px solid #e8e8e8;}
